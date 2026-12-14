@@ -53,7 +53,7 @@ export function collectErrors(page: Page) {
  * Fails if any element of the page content sticks out of the viewport.
  * `html, body { overflow-x: clip }` hides such overflow from scrollWidth, so we
  * look at element boxes instead, ignoring those inside an intentional
- * horizontal scroller (e.g. the daily chart in Reports).
+ * horizontal scroller (e.g. the month strip in Reports).
  */
 export async function expectNoHorizontalOverflow(page: Page) {
   const offenders = await page.evaluate(() => {

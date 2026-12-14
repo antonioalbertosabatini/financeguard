@@ -3,49 +3,24 @@
 import { ReportsView } from "@/components/reports/reports-view";
 import { ErrorState } from "@/components/common/error-state";
 import { PageSkeleton } from "@/components/common/page-skeleton";
+import { useReportPeriod } from "@/hooks/use-report-period";
 import { getAnnualReport, getMonthlyReport } from "@/lib/actions/transactions";
 import { useAsyncData } from "@/lib/storage/use-async-data";
-import { useYear } from "@/providers/year-provider";
-import { currentMonth } from "@/lib/utils/dates";
 
 export default function ReportsPage() {
-  const { year } = useYear();
-  const month = currentMonth();
-  const { data, failed, error, reload } = useAsyncData(
-    async () => {
-      const [monthlyReport, annualReport] = await Promise.all([
-        getMonthlyReport(year, month),
-        getAnnualReport(year),
-      ]);
-      return { monthlyReport, annualReport };
-    },
-    [year, month]
-  );
+  const period = useReportPeriod();
+  const { year, month } = period;
 
-  if (!data && failed) return <ErrorState message={error} onRetry={reload} />;
-  if (!data) return <PageSkeleton variant="dashboard" />;
+  // The annual report also feeds the month strip, so it only reloads with the year.
+  const annual = useAsyncData(() => getAnnualReport(year), [year]);
+  const monthly = useAsyncData(() => getMonthlyReport(year, month), [year, month]);
 
-  const { monthlyReport, annualReport } = data;
+  const failed = (!annual.data && annual.failed) || (!monthly.data && monthly.failed);
+  if (failed) {
+    const source = annual.failed ? annual : monthly;
+    return <ErrorState message={source.error} onRetry={source.reload} />;
+  }
+  if (!annual.data || !monthly.data) return <PageSkeleton variant="dashboard" />;
 
-  return (
-    <ReportsView
-      year={year}
-      currency={monthlyReport.settings.defaultCurrency}
-      locale={monthlyReport.settings.locale}
-      initialMonthlyReport={{
-        income: monthlyReport.income,
-        expense: monthlyReport.expense,
-        net: monthlyReport.net,
-        expensesByCategory: monthlyReport.expensesByCategory,
-        dailyExpenses: monthlyReport.dailyExpenses,
-      }}
-      annualReport={{
-        income: annualReport.income,
-        expense: annualReport.expense,
-        net: annualReport.net,
-        monthlyTrend: annualReport.monthlyTrend,
-        expensesByCategory: annualReport.expensesByCategory,
-      }}
-    />
-  );
+  return <ReportsView period={period} annual={annual.data} monthly={monthly.data} />;
 }

@@ -15,7 +15,7 @@ type ChartTooltipProps = {
   payload?: TooltipEntry[];
   label?: string | number;
   currency: string;
-  locale: string;
+  locale?: string;
   /**
    * Chart values are often expressed in euros (cents / 100). Set the scale used
    * to bring a value back to cents before formatting. Use 1 when values are

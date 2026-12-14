@@ -1,3 +1,4 @@
+import { UNCATEGORIZED_CATEGORY_ID } from "@/lib/constants";
 import { getAccounts } from "@/lib/db/accounts";
 import { getAccumulationPlans } from "@/lib/db/accumulation-plans";
 import { getAccountTransfersForYear } from "@/lib/db/account-transfers";
@@ -29,10 +30,17 @@ import {
   filterByMonth,
   sumByType,
   sumExpensesByCategory,
-  sumExpensesByDayAndCategory,
   sumByMonth,
 } from "@/lib/utils/balance";
 import { currentYear, todayISO } from "@/lib/utils/dates";
+import {
+  compareMonths,
+  cumulativeExpensesByDay,
+  dateParts,
+  previousMonth,
+  topExpenses,
+  type DateParts,
+} from "@/lib/utils/report";
 import {
   accumulationCategory,
   contributionYears,
@@ -63,20 +71,27 @@ function mapCategoryExpenses(
   amounts: Record<string, number>,
   sort = false
 ) {
-  const withSystem = [
+  const categoryMap = Object.fromEntries(
+    reportCategories(categories).map((c) => [c.id, c])
+  );
+  const items = Object.entries(amounts).map(([categoryId, amount]) => ({
+    categoryId,
+    name: categoryMap[categoryId]?.name ?? categoryId,
+    color: categoryMap[categoryId]?.color ?? "#888",
+    icon: categoryMap[categoryId]?.icon,
+    amount,
+  }));
+  return sort ? items.sort((a, b) => b.amount - a.amount) : items;
+}
+
+/** User categories plus the system ones (plans, stocks, uncategorized). */
+function reportCategories(categories: Category[]) {
+  return [
     ...categories,
     accumulationCategory(accumulationCategoryName()),
     stockCategory(stockCategoryName()),
     uncategorizedCategory(uncategorizedCategoryName()),
   ];
-  const categoryMap = Object.fromEntries(withSystem.map((c) => [c.id, c]));
-  const items = Object.entries(amounts).map(([categoryId, amount]) => ({
-    categoryId,
-    name: categoryMap[categoryId]?.name ?? categoryId,
-    color: categoryMap[categoryId]?.color ?? "#888",
-    amount,
-  }));
-  return sort ? items.sort((a, b) => b.amount - a.amount) : items;
 }
 
 function accumulationCategoryName() {
@@ -338,70 +353,112 @@ export async function getAvailableTags(
   );
 }
 
-export async function getMonthlyReport(year: number, month: number) {
-  const [categories, settings, expanded, posted] = await Promise.all([
-    getCategories(),
-    getSettings(),
+/** Today's date as parts, to tell past, current and future periods apart. */
+function todayParts(): DateParts {
+  return dateParts(todayISO());
+}
+
+/**
+ * Expanded transactions of a year (future-dated entries included, e.g. a rent
+ * already entered for later) plus posted plan/stock contributions.
+ */
+async function reportTransactions(year: number) {
+  const [expanded, posted] = await Promise.all([
     expandedForYear(year),
     postedInvestments(year),
   ]);
+  return withInvestmentExpenses(expanded, posted.contributions, posted.purchases);
+}
 
-  const monthTxs = filterByMonth(
-    withInvestmentExpenses(expanded, posted.contributions, posted.purchases),
-    year,
-    month
-  );
-  const reportCategories = [
-    ...categories,
-    accumulationCategory(accumulationCategoryName()),
-    stockCategory(stockCategoryName()),
-    uncategorizedCategory(uncategorizedCategoryName()),
-  ];
-
+function summarize(categories: Category[], txs: ExpandedTransaction[]) {
+  const income = sumByType(txs, "income");
+  const expense = sumByType(txs, "expense");
   return {
-    settings,
-    income: sumByType(monthTxs, "income"),
-    expense: sumByType(monthTxs, "expense"),
-    net: sumByType(monthTxs, "income") - sumByType(monthTxs, "expense"),
+    income,
+    expense,
+    net: income - expense,
     expensesByCategory: mapCategoryExpenses(
       categories,
-      sumExpensesByCategory(monthTxs),
+      sumExpensesByCategory(txs),
       true
-    ),
-    dailyExpenses: sumExpensesByDayAndCategory(
-      monthTxs,
-      year,
-      month,
-      reportCategories.map((c) => ({ id: c.id, name: c.name, color: c.color }))
     ),
   };
 }
 
-export async function getAnnualReport(year: number) {
-  const [categories, settings, expanded, posted] = await Promise.all([
+/**
+ * Report of one month, compared with the whole previous month. Like the rest
+ * of the reports it counts every entry of the month, future-dated ones too.
+ */
+export async function getMonthlyReport(year: number, month: number) {
+  const today = todayParts();
+  const period = { year, month };
+  const order = compareMonths(period, today);
+  const prev = previousMonth(period);
+  /**
+   * Last day already lived in this month: today for the current month, 0 for
+   * a future month, null for a past one. Splits spent from scheduled.
+   */
+  const todayDay = order === 0 ? today.day : order > 0 ? 0 : null;
+
+  const [categories, settings, txs, prevYearTxs] = await Promise.all([
     getCategories(),
     getSettings(),
-    expandedForYear(year),
-    postedInvestments(year),
+    reportTransactions(year),
+    prev.year === year ? null : reportTransactions(prev.year),
   ]);
 
-  const reportTxs = withInvestmentExpenses(
-    expanded,
-    posted.contributions,
-    posted.purchases
-  );
+  const monthTxs = filterByMonth(txs, year, month);
+  const prevMonthTxs = filterByMonth(prevYearTxs ?? txs, prev.year, prev.month);
+
+  const allCategories = reportCategories(categories);
+  const categoryMap = new Map(allCategories.map((c) => [c.id, c]));
 
   return {
     settings,
-    income: sumByType(reportTxs, "income"),
-    expense: sumByType(reportTxs, "expense"),
-    net: sumByType(reportTxs, "income") - sumByType(reportTxs, "expense"),
-    monthlyTrend: sumByMonth(reportTxs, year),
-    expensesByCategory: mapCategoryExpenses(
-      categories,
-      sumExpensesByCategory(reportTxs),
-      true
-    ),
+    year,
+    month,
+    isCurrent: order === 0,
+    todayDay,
+    ...summarize(categories, monthTxs),
+    previous: { ...prev, ...summarize(categories, prevMonthTxs) },
+    cumulative: {
+      current: cumulativeExpensesByDay(monthTxs, year, month),
+      previous: cumulativeExpensesByDay(prevMonthTxs, prev.year, prev.month),
+    },
+    topExpenses: topExpenses(monthTxs, 5).map((item) => {
+      const category = categoryMap.get(item.categoryId ?? UNCATEGORIZED_CATEGORY_ID);
+      return {
+        ...item,
+        categoryName: category?.name ?? "",
+        categoryColor: category?.color,
+        categoryIcon: category?.icon,
+      };
+    }),
+  };
+}
+
+/**
+ * Report of one year, compared with the whole previous year. Future-dated
+ * entries are counted, as in the monthly report.
+ */
+export async function getAnnualReport(year: number) {
+  const today = todayParts();
+
+  const [categories, settings, txs, prevTxs] = await Promise.all([
+    getCategories(),
+    getSettings(),
+    reportTransactions(year),
+    reportTransactions(year - 1),
+  ]);
+
+  return {
+    settings,
+    year,
+    isCurrent: year === today.year,
+    isFuture: year > today.year,
+    ...summarize(categories, txs),
+    monthlyTrend: sumByMonth(txs, year),
+    previous: { year: year - 1, ...summarize(categories, prevTxs) },
   };
 }
 

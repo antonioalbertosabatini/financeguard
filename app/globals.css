@@ -376,13 +376,14 @@
   .recharts-layer:focus {
     outline: none;
   }
-  /* Horizontally scrollable charts (e.g. daily expenses on mobile) need to
-     allow horizontal panning gestures over the chart surface. */
-  .chart-scroll-x {
+  /* Horizontal strips (e.g. the reports month chips) that scroll by swipe
+     without showing a scrollbar. */
+  .scroll-x-hidden {
+    overflow-x: auto;
+    scrollbar-width: none;
     -webkit-overflow-scrolling: touch;
   }
-  .chart-scroll-x .recharts-wrapper,
-  .chart-scroll-x .recharts-surface {
-    touch-action: pan-x;
+  .scroll-x-hidden::-webkit-scrollbar {
+    display: none;
   }
 }

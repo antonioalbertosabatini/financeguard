@@ -53,8 +53,15 @@ export async function seedDemoData(): Promise<string> {
   const lastMonth = now.getMonth() + 1;
   const rand = seeded(42);
 
-  for (let month = 1; month <= lastMonth; month++) {
-    const maxDay = month === lastMonth ? now.getDate() : 28;
+  // December of last year too, so the reports can cross the year boundary.
+  const periods = [
+    { year: year - 1, month: 12 },
+    ...Array.from({ length: lastMonth }, (_, i) => ({ year, month: i + 1 })),
+  ];
+
+  for (const period of periods) {
+    const { month } = period;
+    const maxDay = period.year === year && month === lastMonth ? now.getDate() : 28;
     const add = async (
       day: number,
       type: "income" | "expense",
@@ -66,7 +73,7 @@ export async function seedDemoData(): Promise<string> {
     ) => {
       if (day > maxDay) return;
       await createTransaction({
-        date: isoDate(year, month, day),
+        date: isoDate(period.year, month, day),
         amount: Math.round(euros * 100),
         type,
         categoryId: category.id,
@@ -105,6 +112,26 @@ export async function seedDemoData(): Promise<string> {
       accountId: card.id,
       notes,
       tags: ["casa"],
+      isRecurring: false,
+    });
+  }
+
+  // Entries already scheduled for later (the reports count them too):
+  // a bill at the end of this month and next month's rent.
+  const next = lastMonth === 12 ? { year: year + 1, month: 1 } : { year, month: lastMonth + 1 };
+  for (const item of [
+    { date: isoDate(year, lastMonth, 28), category: bollette, amount: 8950, notes: "Bolletta gas" },
+    { date: isoDate(next.year, next.month, 2), category: affitto, amount: 75000, notes: "Affitto" },
+  ]) {
+    if (item.date <= today) continue;
+    await createTransaction({
+      date: item.date,
+      amount: item.amount,
+      type: "expense",
+      categoryId: item.category.id,
+      accountId: checking.id,
+      notes: item.notes,
+      tags: [],
       isRecurring: false,
     });
   }

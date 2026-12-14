@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { toast } from "@/lib/toast";
 import { ArrowLeftRight, Copy, FileUp, Plus, Search, SlidersHorizontal, Trash2 } from "lucide-react";
@@ -19,7 +19,10 @@ import { TransactionDetailView } from "@/components/transactions/transaction-det
 import { TransactionFiltersSheet } from "@/components/transactions/transaction-filters-sheet";
 import { TransactionRow } from "@/components/transactions/transaction-row";
 import { TransactionsSummary } from "@/components/transactions/transactions-summary";
-import { useTransactionFilters } from "@/components/transactions/use-transaction-filters";
+import {
+  useTransactionFilters,
+  type InitialTransactionFilters,
+} from "@/components/transactions/use-transaction-filters";
 import { copyRecurringFromPreviousYear, deleteTransaction } from "@/lib/actions/transactions";
 import { UNCATEGORIZED_CATEGORY_COLOR, UNCATEGORIZED_CATEGORY_ID } from "@/lib/constants";
 import type { Account } from "@/lib/schemas/account";
@@ -62,6 +65,27 @@ function rowKey(row: ListRow): string {
   return row.kind === "rule" ? row.tx.id : row.tx.occurrenceId;
 }
 
+const FILTER_PARAMS = ["category", "from", "to"] as const;
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+function readFilterParams(
+  params: URLSearchParams,
+  categories: Category[]
+): InitialTransactionFilters | undefined {
+  const category = params.get("category");
+  const from = params.get("from");
+  const to = params.get("to");
+  const knownCategory =
+    category &&
+    (category === UNCATEGORIZED_CATEGORY_ID || categories.some((c) => c.id === category));
+  const initial: InitialTransactionFilters = {
+    categoryIds: knownCategory ? [category] : undefined,
+    dateFrom: from && ISO_DATE.test(from) ? from : undefined,
+    dateTo: to && ISO_DATE.test(to) ? to : undefined,
+  };
+  return initial.categoryIds || initial.dateFrom || initial.dateTo ? initial : undefined;
+}
+
 export function TransactionsView({
   transactions,
   occurrences,
@@ -79,7 +103,24 @@ export function TransactionsView({
   const searchParams = useSearchParams();
   const withYear = useYearHref();
 
-  const filters = useTransactionFilters({ accounts, categories, currency, locale });
+  /* ---------- Deep link from the reports: ?category=<id>&from=YYYY-MM-DD&to=YYYY-MM-DD ---------- */
+  const [initialFilters] = useState(() => readFilterParams(searchParams, categories));
+  const filters = useTransactionFilters({
+    accounts,
+    categories,
+    currency,
+    locale,
+    initial: initialFilters,
+  });
+
+  // Once applied, the filters live in the page state (removable chips): drop them from the URL.
+  useEffect(() => {
+    if (!FILTER_PARAMS.some((key) => searchParams.has(key))) return;
+    const params = new URLSearchParams(searchParams.toString());
+    for (const key of FILTER_PARAMS) params.delete(key);
+    const query = params.toString();
+    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+  }, [searchParams, pathname, router]);
   const { filterState, search, setSearch, fields } = filters;
 
   const [sheetState, setSheetState] = useState<TransactionSheetState | null>(null);
