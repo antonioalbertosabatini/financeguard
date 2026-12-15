@@ -48,12 +48,11 @@ export function useNavConfig() {
           PLANS,
           REPORTS,
           ALLOCATION,
-          CATEGORIES,
         ],
       },
       {
         labelKey: "nav.group.system" as const,
-        items: [BACKUP, PROFILE, SETTINGS],
+        items: [CATEGORIES, BACKUP, PROFILE, SETTINGS],
       },
     ].map((group) => ({
       label: t(group.labelKey),

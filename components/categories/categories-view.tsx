@@ -1,304 +1,233 @@
 "use client";
 
-import { CategoryBadgeIcon } from "@/components/common/category-badge-icon";
-
-import { Plus, Pencil, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
-import { toast } from "@/lib/toast";
-import { CategoryIcon } from "@/components/categories/category-icon";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Plus, Search, Shapes } from "lucide-react";
+import { CategoryRow } from "@/components/categories/category-row";
+import { CategorySheet } from "@/components/categories/category-sheet";
+import { DeleteCategoryDialog } from "@/components/categories/delete-category-dialog";
+import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import {
-  Sheet,
-  SheetContent,
-  SheetFooter,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  createCategory,
-  deleteCategory,
-  updateCategory,
-} from "@/lib/actions/categories";
+import { useFormatCents } from "@/hooks/use-format-cents";
+import { deleteCategory, type getCategoriesWithStats } from "@/lib/actions/categories";
 import { CATEGORY_TYPES } from "@/lib/constants";
-import { CATEGORY_ICON_NAMES } from "@/lib/constants/category-icons";
-import {
-  formatErrorMessage,
-  getTransactionTypeLabel,
-} from "@/lib/i18n/translate";
+import { mapLocale } from "@/lib/i18n/config";
+import { formatErrorMessage } from "@/lib/i18n/translate";
 import type { Category } from "@/lib/schemas/category";
+import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
-import { useI18n } from "@/providers/i18n-provider";
 import { useConfirm } from "@/providers/confirm-provider";
+import { useI18n } from "@/providers/i18n-provider";
 
-type CategoryCardProps = {
-  category: Category;
-  onEdit: (category: Category) => void;
-  onDelete: (id: string) => void;
-};
+type CategoryType = (typeof CATEGORY_TYPES)[number];
+type CategoriesData = Awaited<ReturnType<typeof getCategoriesWithStats>>;
 
-function CategoryCard({ category, onEdit, onDelete }: CategoryCardProps) {
-  const { t } = useI18n();
-  return (
-    <div className="group flex items-center gap-3 rounded-xl border border-border bg-card p-3 pl-3.5 shadow-soft">
-      <CategoryBadgeIcon icon={category.icon} color={category.color} />
-      <h3 className="min-w-0 flex-1 truncate text-[0.9375rem] font-semibold">{category.name}</h3>
-      <div className="flex shrink-0 gap-0.5">
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          onClick={() => onEdit(category)}
-          aria-label={`${t("common.edit")}: ${category.name}`}
-          title={t("common.edit")}
-          className="text-muted-foreground"
-        >
-          <Pencil />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          onClick={() => onDelete(category.id)}
-          aria-label={`${t("common.delete")}: ${category.name}`}
-          title={t("common.delete")}
-          className="text-muted-foreground hover:bg-danger-soft hover:text-danger"
-        >
-          <Trash2 />
-        </Button>
-      </div>
-    </div>
-  );
-}
+const EMPTY_STATS = { amount: 0, count: 0, totalCount: 0 };
 
-type CategorySectionProps = {
-  title: string;
-  categories: Category[];
-  emptyMessage: string;
-  onEdit: (category: Category) => void;
-  onDelete: (id: string) => void;
-};
-
-function CategorySection({
-  title,
-  categories,
-  emptyMessage,
-  onEdit,
-  onDelete,
-}: CategorySectionProps) {
-  const { t } = useI18n();
-  const countLabel =
-    categories.length === 1
-      ? t("categories.countSingular")
-      : t("categories.countPlural", { count: categories.length });
-
-  return (
-    <section className="space-y-4">
-      <div>
-        <h2 className="text-lg font-semibold">{title}</h2>
-        <p className="text-sm text-muted-foreground">{countLabel}</p>
-      </div>
-      {categories.length === 0 ? (
-        <Card>
-          <CardContent className="py-8 text-center text-sm text-muted-foreground">
-            {emptyMessage}
-          </CardContent>
-        </Card>
-      ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {categories.map((category) => (
-            <CategoryCard
-              key={category.id}
-              category={category}
-              onEdit={onEdit}
-              onDelete={onDelete}
-            />
-          ))}
-        </div>
-      )}
-    </section>
-  );
-}
-
-export function CategoriesView({ categories }: { categories: Category[] }) {
+export function CategoriesView({ data }: { data: CategoriesData }) {
   const { t, language } = useI18n();
   const confirm = useConfirm();
-  const [open, setOpen] = useState(false);
-  const [editing, setEditing] = useState<Category | null>(null);
-  const [name, setName] = useState("");
-  const [type, setType] = useState<(typeof CATEGORY_TYPES)[number]>("expense");
-  const [color, setColor] = useState("#ef4444");
-  const [icon, setIcon] = useState<string>(CATEGORY_ICON_NAMES[0]);
+  const formatCents = useFormatCents();
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const { year, categories, stats, currency } = data;
 
-  const incomeCategories = useMemo(
-    () => categories.filter((c) => c.type === "income"),
+  // The tab lives in the URL so Back from the transactions returns to it.
+  const type: CategoryType = searchParams.get("type") === "income" ? "income" : "expense";
+  const setType = (next: CategoryType) => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (next === "income") params.set("type", "income");
+    else params.delete("type");
+    router.replace(`${pathname}?${params.toString()}`, { scroll: false });
+  };
+
+  const [query, setQuery] = useState("");
+  const [sheet, setSheet] = useState<{ open: boolean; category: Category | null; key: number }>({
+    open: false,
+    category: null,
+    key: 0,
+  });
+  const [deleting, setDeleting] = useState<Category | null>(null);
+
+  const collator = useMemo(
+    () => new Intl.Collator(mapLocale(language), { sensitivity: "base" }),
+    [language]
+  );
+  const counts = useMemo(
+    () => ({
+      expense: categories.filter((c) => c.type === "expense").length,
+      income: categories.filter((c) => c.type === "income").length,
+    }),
     [categories]
   );
-  const expenseCategories = useMemo(
-    () => categories.filter((c) => c.type === "expense"),
-    [categories]
+  const ofType = useMemo(
+    () => categories.filter((c) => c.type === type).sort((a, b) => collator.compare(a.name, b.name)),
+    [categories, type, collator]
   );
+  const total = ofType.reduce((sum, c) => sum + (stats[c.id]?.amount ?? 0), 0);
+  const needle = query.trim().toLocaleLowerCase();
+  const visible = needle ? ofType.filter((c) => c.name.toLocaleLowerCase().includes(needle)) : ofType;
 
-  function openCreate() {
-    setEditing(null);
-    setName("");
-    setType("expense");
-    setColor("#ef4444");
-    setIcon(CATEGORY_ICON_NAMES[0]);
-    setOpen(true);
-  }
+  const openSheet = (category: Category | null) =>
+    setSheet((s) => ({ open: true, category, key: s.key + 1 }));
 
-  function openEdit(category: Category) {
-    setEditing(category);
-    setName(category.name);
-    setType(category.type);
-    setColor(category.color);
-    setIcon(category.icon);
-    setOpen(true);
-  }
-
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    const data = { name, type, color, icon };
-    try {
-      if (editing) {
-        await updateCategory(editing.id, data);
-        toast.success(t("categories.updated"));
-      } else {
-        await createCategory(data);
-        toast.success(t("categories.created"));
-      }
-      setOpen(false);
-    } catch (err) {
-      toast.error(formatErrorMessage(language, err));
+  async function handleDelete(category: Category) {
+    if ((stats[category.id]?.totalCount ?? 0) > 0) {
+      setDeleting(category);
+      return;
     }
-  }
-
-  async function handleDelete(id: string) {
-    if (!(await confirm({ title: t("categories.deleteConfirm"), description: t("common.cannotUndo"), confirmLabel: t("common.delete") }))) return;
+    const ok = await confirm({
+      title: t("categories.deleteTitle", { name: category.name }),
+      description: t("categories.deleteUnused"),
+      confirmLabel: t("common.delete"),
+    });
+    if (!ok) return;
     try {
-      await deleteCategory(id);
+      await deleteCategory(category.id);
       toast.success(t("categories.deleted"));
+      setSheet((s) => ({ ...s, open: false }));
     } catch (err) {
       toast.error(formatErrorMessage(language, err));
     }
   }
+
+  const countLabel =
+    ofType.length === 1
+      ? t("categories.countSingular")
+      : t("categories.countPlural", { count: ofType.length });
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-5">
       <PageHeader
         title={t("categories.title")}
-        description={t("categories.description")}
+        description={t("categories.description", { year })}
         actions={
-          <Button onClick={openCreate}>
+          <Button onClick={() => openSheet(null)}>
             <Plus className="size-4" />
-            {t("categories.new")}
+            <span className="sm:hidden">{t("categories.newShort")}</span>
+            <span className="hidden sm:inline">{t("categories.new")}</span>
           </Button>
         }
       />
 
       {categories.length === 0 ? (
-        <Card>
-          <CardContent className="py-10 text-center text-muted-foreground">
-            {t("categories.empty")}
-          </CardContent>
-        </Card>
+        <EmptyState
+          icon={Shapes}
+          title={t("categories.empty")}
+          action={
+            <Button onClick={() => openSheet(null)}>
+              <Plus className="size-4" />
+              {t("categories.new")}
+            </Button>
+          }
+        />
       ) : (
-        <div className="space-y-8">
-          <CategorySection
-            title={t("categories.incomeSection")}
-            categories={incomeCategories}
-            emptyMessage={t("categories.emptyIncome")}
-            onEdit={openEdit}
-            onDelete={handleDelete}
-          />
-          <CategorySection
-            title={t("categories.expenseSection")}
-            categories={expenseCategories}
-            emptyMessage={t("categories.emptyExpense")}
-            onEdit={openEdit}
-            onDelete={handleDelete}
-          />
-        </div>
+        <>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div
+              role="group"
+              aria-label={t("categories.typeGroup")}
+              className="flex basis-full rounded-xl bg-surface-2 p-[3px] sm:basis-auto"
+            >
+              {(["expense", "income"] as const).map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={type === value}
+                  onClick={() => setType(value)}
+                  className={cn(
+                    "pressable flex h-10 min-w-28 flex-1 items-center justify-center gap-2 rounded-[0.625rem] px-4 text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    type === value
+                      ? "bg-card text-foreground shadow-soft"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  {value === "expense" ? t("categories.expenseTab") : t("categories.incomeTab")}
+                  <span className="min-w-5.5 rounded-full bg-surface-2 px-1.5 text-xs leading-5 text-muted-foreground tabular-nums">
+                    {counts[value]}
+                  </span>
+                </button>
+              ))}
+            </div>
+            <label className="flex h-11.5 min-w-0 flex-[1_1_14rem] items-center gap-2 rounded-xl border border-border bg-card px-3 focus-within:ring-2 focus-within:ring-ring">
+              <Search className="size-4.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={t("categories.search")}
+                aria-label={t("categories.search")}
+                className="h-10 min-w-0 flex-1 bg-transparent text-[0.9375rem] outline-none placeholder:text-muted-foreground"
+              />
+            </label>
+          </div>
+
+          <p className="text-[0.8125rem] text-muted-foreground tabular-nums">
+            {t(type === "expense" ? "categories.summaryExpense" : "categories.summaryIncome", {
+              count: countLabel,
+              amount: formatCents(total, currency),
+              year,
+            })}
+          </p>
+
+          <section className="rounded-xl border border-border bg-card p-1.5 shadow-soft">
+            {visible.length > 0 ? (
+              <ul>
+                {visible.map((category) => (
+                  <CategoryRow
+                    key={category.id}
+                    category={category}
+                    stats={stats[category.id] ?? EMPTY_STATS}
+                    total={total}
+                    year={year}
+                    currency={currency}
+                    onEdit={openSheet}
+                    onDelete={handleDelete}
+                  />
+                ))}
+              </ul>
+            ) : (
+              <p className="px-4 py-7 text-center text-sm text-muted-foreground">
+                {needle
+                  ? t("categories.noResults", { query: query.trim() })
+                  : t(type === "expense" ? "categories.emptyExpense" : "categories.emptyIncome")}
+              </p>
+            )}
+          </section>
+          {visible.length > 0 && (
+            <p className="text-center text-xs text-muted-foreground">
+              {t("categories.footerHint", { year })}
+            </p>
+          )}
+        </>
       )}
 
-      <Sheet open={open} onOpenChange={setOpen}>
-        <SheetContent className="sm:max-w-md">
-          <SheetHeader>
-            <SheetTitle>
-              {editing ? t("categories.edit") : t("categories.new")}
-            </SheetTitle>
-          </SheetHeader>
-          <form onSubmit={handleSubmit} className="space-y-4 overflow-y-auto">
-            <div className="space-y-2">
-              <Label htmlFor="cat-name">{t("common.name")}</Label>
-              <Input
-                id="cat-name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                required
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>{t("common.type")}</Label>
-              <Select value={type} onValueChange={(v) => setType(v as typeof type)}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="expense">
-                    {getTransactionTypeLabel(language, "expense")}
-                  </SelectItem>
-                  <SelectItem value="income">
-                    {getTransactionTypeLabel(language, "income")}
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="color">{t("categories.color")}</Label>
-              <Input
-                id="color"
-                type="color"
-                value={color}
-                onChange={(e) => setColor(e.target.value)}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>{t("common.icon")}</Label>
-              <div className="grid grid-cols-6 gap-2">
-                {CATEGORY_ICON_NAMES.map((opt) => (
-                  <button
-                    key={opt}
-                    type="button"
-                    title={opt}
-                    onClick={() => setIcon(opt)}
-                    className={cn(
-                      "flex size-10 items-center justify-center rounded-lg border transition-colors",
-                      icon === opt
-                        ? "border-primary bg-primary/10 ring-2 ring-primary ring-offset-2"
-                        : "border-border hover:bg-muted"
-                    )}
-                  >
-                    <CategoryIcon name={opt} color={color} className="size-5" />
-                  </button>
-                ))}
-              </div>
-            </div>
-            <SheetFooter>
-              <Button type="submit">{t("common.save")}</Button>
-            </SheetFooter>
-          </form>
-        </SheetContent>
-      </Sheet>
+      <CategorySheet
+        key={sheet.key}
+        open={sheet.open}
+        onOpenChange={(open) => setSheet((s) => ({ ...s, open }))}
+        category={sheet.category}
+        defaultType={type}
+        onSaved={(saved) => saved.type !== type && setType(saved.type)}
+        onDelete={handleDelete}
+      />
+
+      <DeleteCategoryDialog
+        category={deleting}
+        stats={deleting ? stats[deleting.id] : undefined}
+        targets={
+          deleting
+            ? categories
+                .filter((c) => c.type === deleting.type && c.id !== deleting.id)
+                .sort((a, b) => collator.compare(a.name, b.name))
+            : []
+        }
+        year={year}
+        onClose={() => setDeleting(null)}
+        onDeleted={() => setSheet((s) => ({ ...s, open: false }))}
+      />
     </div>
   );
 }

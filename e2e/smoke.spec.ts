@@ -139,14 +139,43 @@ test.describe.serial("restyled UI smoke test", () => {
     expect(errors, errors.join("\n")).toEqual([]);
   });
 
-  test("deleting asks for confirmation and can be cancelled", async () => {
+  test("categories: type tabs, search and delete moving the entries", async () => {
+    await page.setViewportSize({ width: 1280, height: 800 });
     await goTo(page, "c", "/categories");
-    const before = await page.getByRole("heading", { level: 3 }).count();
-    await page.getByRole("button", { name: /elimina/i }).first().click();
+    const rows = page.getByRole("main").getByRole("listitem");
+    await expect(rows.filter({ hasText: "Ristoranti" })).toHaveCount(1);
+
+    await page.getByRole("button", { name: /^Entrate/ }).click();
+    await expect(page).toHaveURL(/type=income/);
+    await expect(rows.filter({ hasText: "Stipendio" })).toHaveCount(1);
+    await page.getByRole("button", { name: /^Uscite/ }).click();
+
+    await page.getByRole("searchbox", { name: "Cerca categoria" }).fill("rist");
+    await expect(rows).toHaveCount(1);
+    await page.getByRole("searchbox", { name: "Cerca categoria" }).fill("");
+
+    // A category in use asks where to move its entries; cancelling keeps it.
+    await page.getByRole("button", { name: "Azioni per Ristoranti" }).click();
+    await page.getByRole("menuitem", { name: "Elimina" }).click();
     const dialog = page.getByRole("alertdialog");
     await expect(dialog).toBeVisible();
+    const confirmButton = dialog.getByRole("button", { name: "Sposta ed elimina" });
+    await expect(confirmButton).toBeDisabled();
     await dialog.getByRole("button", { name: "Annulla" }).click();
     await expect(dialog).toBeHidden();
-    expect(await page.getByRole("heading", { level: 3 }).count()).toBe(before);
+    await expect(rows.filter({ hasText: "Ristoranti" })).toHaveCount(1);
+
+    // Moving the entries into Spesa deletes Ristoranti.
+    const spesa = rows.filter({ hasText: /^Spesa/ });
+    const countText = async () => (await spesa.textContent()) ?? "";
+    const before = await countText();
+    await page.getByRole("button", { name: "Azioni per Ristoranti" }).click();
+    await page.getByRole("menuitem", { name: "Elimina" }).click();
+    await dialog.getByRole("radio", { name: "Spesa" }).click();
+    await confirmButton.click();
+    await expect(dialog).toBeHidden();
+    await expect(rows.filter({ hasText: "Ristoranti" })).toHaveCount(0);
+    await expect.poll(countText).not.toBe(before);
+    expect(errors, errors.join("\n")).toEqual([]);
   });
 });

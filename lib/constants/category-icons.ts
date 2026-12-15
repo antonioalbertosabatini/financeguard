@@ -52,3 +52,19 @@ export const KNOWN_CATEGORY_ICONS = [
   ...CATEGORY_ICON_NAMES,
   CATEGORY_ICON_FALLBACK,
 ] as const;
+
+/** Ready-made category colours (uppercase hex, as categories store them). */
+export const CATEGORY_COLORS = [
+  { key: "red", hex: "#E5484D" },
+  { key: "orange", hex: "#F76B15" },
+  { key: "amber", hex: "#E2A336" },
+  { key: "green", hex: "#46A758" },
+  { key: "teal", hex: "#12A594" },
+  { key: "blue", hex: "#0090FF" },
+  { key: "indigo", hex: "#3E63DD" },
+  { key: "violet", hex: "#8E4EC6" },
+  { key: "pink", hex: "#D6409F" },
+  { key: "brown", hex: "#A18072" },
+  { key: "gray", hex: "#6F6E77" },
+  { key: "jade", hex: "#2F8F6F" },
+] as const;
