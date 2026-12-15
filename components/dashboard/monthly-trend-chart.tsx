@@ -11,7 +11,7 @@ import {
   YAxis,
 } from "recharts";
 import { ChartTooltip } from "@/components/charts/chart-tooltip";
-import { chartAxis, chartBar, chartColors, chartCursor, chartGrid } from "@/components/charts/chart-theme";
+import { chartAxis, chartBar, chartColors, chartCursor, chartGrid, formatCompact } from "@/components/charts/chart-theme";
 import { SectionHeader } from "@/components/common/section-header";
 import { useFormatCents } from "@/hooks/use-format-cents";
 import { useIsMobile } from "@/hooks/use-is-mobile";
@@ -25,11 +25,6 @@ interface MonthlyTrendChartProps {
   currency: string;
   locale: string;
   className?: string;
-}
-
-/** Compact axis labels: 1,2k / 15k instead of full currency strings. */
-function compact(value: number, locale: string) {
-  return new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 }).format(value);
 }
 
 export function MonthlyTrendChart({ data, year, currency, locale, className }: MonthlyTrendChartProps) {
@@ -76,7 +71,7 @@ export function MonthlyTrendChart({ data, year, currency, locale, className }: M
             <YAxis
               {...chartAxis}
               width={isMobile ? 40 : 46}
-              tickFormatter={(v) => (amountsHidden ? "••" : compact(Number(v), locale))}
+              tickFormatter={(v) => (amountsHidden ? "••" : formatCompact(Number(v), locale))}
             />
             <Tooltip
               trigger={isMobile ? "click" : "hover"}

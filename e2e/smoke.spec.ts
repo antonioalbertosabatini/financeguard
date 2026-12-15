@@ -113,6 +113,32 @@ test.describe.serial("restyled UI smoke test", () => {
     expect(errors, errors.join("\n")).toEqual([]);
   });
 
+  test("reports move between months across the year boundary", async () => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await goTo(page, "r", "/reports");
+    const now = new Date();
+    const year = now.getFullYear();
+
+    // The demo data includes December of last year, so January can go back.
+    await page.getByRole("button", { name: new RegExp(`^Gennaio ${year}, netto`) }).click();
+    await expect(page).toHaveURL(new RegExp(`year=${year}&month=1(&|$)`));
+    await page.getByRole("button", { name: "Mese precedente" }).click();
+    await expect(page).toHaveURL(new RegExp(`year=${year - 1}&month=12`));
+    await expect(page.getByRole("combobox", { name: "Anno" })).toHaveText(String(year - 1));
+
+    await page.keyboard.press("ArrowRight");
+    await expect(page).toHaveURL(new RegExp(`year=${year}&month=1(&|$)`));
+    await page.getByRole("button", { name: "Oggi" }).click();
+    await expect(page).toHaveURL(new RegExp(`year=${year}&month=${now.getMonth() + 1}(&|$)`));
+
+    // A category row opens the transactions filtered by category and month.
+    await page.getByRole("link", { name: /Apri le transazioni/ }).first().click();
+    await expect(page).toHaveURL(/\/transactions/);
+    await expect(page.getByText(/^Categoria: /)).toBeVisible();
+    await expect(page.getByText(/^Da: /)).toBeVisible();
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+
   test("deleting asks for confirmation and can be cancelled", async () => {
     await goTo(page, "c", "/categories");
     const before = await page.getByRole("heading", { level: 3 }).count();

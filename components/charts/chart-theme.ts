@@ -67,3 +67,8 @@ export const chartLine = {
   activeDot: { r: 5, strokeWidth: 0 },
   animationDuration: 700,
 } as const;
+
+/** Compact axis labels: 1,2k / 15k instead of full currency strings. */
+export function formatCompact(value: number, locale: string) {
+  return new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 }).format(value);
+}

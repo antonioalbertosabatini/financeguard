@@ -31,22 +31,31 @@ export interface ActiveFilterChip {
  * All filter state of the transactions page in one place, plus the list of
  * active-filter chips generated from it (instead of hand-written badges).
  */
+export interface InitialTransactionFilters {
+  dateFrom?: string;
+  dateTo?: string;
+  categoryIds?: string[];
+}
+
 export function useTransactionFilters({
   accounts,
   categories,
   currency,
   locale,
+  initial,
 }: {
   accounts: Account[];
   categories: Category[];
   currency: string;
   locale: string;
+  /** Starting filters, e.g. from a reports deep link. Read once on mount. */
+  initial?: InitialTransactionFilters;
 }) {
   const { t, language } = useI18n();
   const [search, setSearch] = useState("");
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
-  const [categoryIds, setCategoryIds] = useState<string[]>([]);
+  const [dateFrom, setDateFrom] = useState(initial?.dateFrom ?? "");
+  const [dateTo, setDateTo] = useState(initial?.dateTo ?? "");
+  const [categoryIds, setCategoryIds] = useState<string[]>(initial?.categoryIds ?? []);
   const [accountIds, setAccountIds] = useState<string[]>([]);
   const [types, setTypes] = useState<string[]>([]);
   const [tags, setTags] = useState<string[]>([]);
